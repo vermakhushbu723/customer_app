@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/error/app_exception.dart';
@@ -15,8 +17,8 @@ import '../../support/data/support_data.dart';
 import '../../wallet/data/wallet_controller.dart';
 import '../domain/customer.dart';
 
-/// The demo accepts this OTP. Sending a real SMS needs a provider on the server.
-const demoOtp = '123456';
+/// The last code sent to each number in the demo build. A new random one every time, like the server.
+final _sentCodes = <String, String>{};
 
 class AuthController extends Notifier<Customer?> {
   static const _key = 'session';
@@ -32,13 +34,15 @@ class AuthController extends Notifier<Customer?> {
     return Customer.fromJson(saved);
   }
 
-  Future<void> sendOtp(String phone) async {
+  /// Sends a new random OTP. Gives the code back while it is shown in the app instead of by SMS.
+  Future<String?> sendOtp(String phone) async {
     if (!useFakeBackend) {
-      await _api.post('/auth/customer/otp/send', {'phone': phone});
-      return;
+      final body = await _api.post('/auth/customer/otp/send', {'phone': phone}) as Map<String, dynamic>;
+      return body['otp'] as String?;
     }
     await fakeLatency();
     if (Validators.phone(phone) != null) throw const AppException('Enter a valid 10-digit mobile number');
+    return _sentCodes[phone] = (Random.secure().nextInt(900000) + 100000).toString();
   }
 
   Future<void> verifyOtp(String phone, String otp) async {
@@ -49,7 +53,8 @@ class AuthController extends Notifier<Customer?> {
       return;
     }
     await fakeLatency();
-    if (otp != demoOtp) throw const AppException('That OTP is not correct. Please try again.');
+    if (_sentCodes[phone] == null || otp != _sentCodes[phone]) throw const AppException('That OTP is not correct. Please try again.');
+    _sentCodes.remove(phone);
     _save(Customer(phone: phone, referralCode: 'ICE${phone.substring(6)}'));
   }
 

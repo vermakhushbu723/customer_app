@@ -57,9 +57,10 @@ void main() {
 
   test('a customer from sign up to a delivered order', () async {
     final auth = c.read(authProvider.notifier);
-    await auth.sendOtp('9812500001');
+    final code = await auth.sendOtp('9812500001');
+    expect(code, matches(RegExp(r'^\d{6}$')), reason: 'a random OTP to show on screen');
     await expectLater(auth.verifyOtp('9812500001', '000000'), throwsA(isA<ApiException>()));
-    await auth.verifyOtp('9812500001', '123456');
+    await auth.verifyOtp('9812500001', code!);
     expect(c.read(authProvider)!.profileComplete, isFalse);
     await auth.completeProfile(name: 'Asha Rao', email: 'asha@example.com');
     expect(c.read(authProvider)!.name, 'Asha Rao');

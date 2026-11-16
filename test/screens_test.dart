@@ -42,7 +42,10 @@ Future<void> _settle(WidgetTester tester) async {
 
 Future<void> _logIn(WidgetTester tester, ProviderContainer container) async {
   // Not awaited: its delay only passes while the test pumps frames.
-  unawaited(container.read(authProvider.notifier).verifyOtp('9876500000', demoOtp));
+  unawaited(() async {
+    final code = await container.read(authProvider.notifier).sendOtp('9876500000');
+    await container.read(authProvider.notifier).verifyOtp('9876500000', code!);
+  }());
   await _settle(tester);
   await container.read(authProvider.notifier).completeProfile(name: 'Asha Rao', email: 'asha@example.com');
   await _settle(tester);
@@ -194,7 +197,9 @@ void main() {
     await _settle(tester);
     expect(container.read(authProvider), isNull);
 
-    await tester.enterText(find.byType(TextFormField), demoOtp);
+    expect(find.byKey(const ValueKey('otp-message')), findsOneWidget, reason: 'the random OTP shows at the top');
+    await tester.tap(find.text('Use'));
+    await tester.pump();
     await tester.tap(find.text('Verify and continue'));
     await _settle(tester);
     expect(find.text('Tell us about you'), findsOneWidget);

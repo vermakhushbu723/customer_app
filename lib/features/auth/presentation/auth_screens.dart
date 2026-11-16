@@ -13,6 +13,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../core/widgets/form_fields.dart';
+import '../../../core/widgets/otp_message.dart';
 import '../../addresses/domain/address.dart';
 import '../../wallet/data/wallet_controller.dart';
 import '../data/auth_controller.dart';
@@ -112,11 +113,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 }
 
 class _AuthFrame extends StatelessWidget {
-  const _AuthFrame({required this.title, required this.subtitle, required this.child});
+  const _AuthFrame({required this.title, required this.subtitle, required this.child, this.top});
 
   final String title;
   final String subtitle;
   final Widget child;
+
+  /// Shown above the logo, such as the OTP message.
+  final Widget? top;
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +132,7 @@ class _AuthFrame extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (top != null) ...[top!, const SizedBox(height: 16)],
               Center(child: Image.asset(AppConstants.logo, height: 110)),
               const SizedBox(height: 18),
               Text(title, style: Theme.of(context).textTheme.headlineMedium),
@@ -165,8 +170,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
-      await ref.read(authProvider.notifier).sendOtp(_phone.text.trim());
-      if (mounted) context.push(Routes.otp, extra: _phone.text.trim());
+      final phone = _phone.text.trim();
+      final code = await ref.read(authProvider.notifier).sendOtp(phone);
+      ref.read(shownOtpProvider.notifier).show(phone, code);
+      if (mounted) context.push(Routes.otp, extra: phone);
     } catch (e) {
       if (mounted) showMessage(context, '$e', isError: true);
     } finally {
@@ -253,6 +260,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     setState(() => _busy = true);
     try {
       await ref.read(authProvider.notifier).verifyOtp(widget.phone, _otp.text.trim());
+      ref.read(shownOtpProvider.notifier).clear();
     } catch (e) {
       if (mounted) showMessage(context, '$e', isError: true);
     } finally {
@@ -262,7 +270,10 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final shown = ref.watch(shownOtpProvider);
     return _AuthFrame(
+      // No SMS provider yet: the random OTP arrives as a message at the top.
+      top: shown != null && shown.phone == widget.phone ? OtpMessage(code: shown.code, onUse: () => _otp.text = shown.code) : null,
       title: 'Enter the OTP',
       subtitle: 'We sent a 6-digit code to +91 ${widget.phone}.',
       child: Form(
@@ -270,7 +281,6 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showDemoHint) ...[const NoticeBanner('Demo: no SMS is sent yet. Use the OTP 123456.'), const SizedBox(height: 14)],
             AppTextField(
               label: 'OTP',
               controller: _otp,
@@ -283,10 +293,17 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
             TextButton(
               onPressed: _wait > 0
                   ? null
-                  : () {
-                      ref.read(authProvider.notifier).sendOtp(widget.phone);
-                      setState(_startTimer);
-                      showMessage(context, 'OTP sent again');
+                  : () async {
+                      try {
+                        final code = await ref.read(authProvider.notifier).sendOtp(widget.phone);
+                        ref.read(shownOtpProvider.notifier).show(widget.phone, code);
+                        _otp.clear();
+                        if (!context.mounted) return;
+                        setState(_startTimer);
+                        showMessage(context, 'OTP sent again');
+                      } catch (e) {
+                        if (context.mounted) showMessage(context, '$e', isError: true);
+                      }
                     },
               child: Text(_wait > 0 ? 'Resend OTP in $_wait seconds' : 'Resend OTP'),
             ),
